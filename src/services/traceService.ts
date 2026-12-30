@@ -163,6 +163,9 @@ class SupabaseTraceService implements ITraceService {
   private subscribers: Array<() => void> = [];
 
   constructor() {
+    // Swap saved copies for live records as soon as the signal is back.
+    window.addEventListener('online', () => this.notify());
+
     // Set up Realtime subscription on batches table
     try {
       supabase
@@ -427,11 +430,23 @@ class SupabaseTraceService implements ITraceService {
     return [...this.getPendingBatches().filter((b) => !known.has(b.batchId) && include(b)), ...batches];
   }
 
+  /** A batch never opened on this device may still be in the saved list, which beats the bundled sample. */
+  private savedCopy(batchId: string): Batch[] {
+    try {
+      const saved: Batch[] = JSON.parse(localStorage.getItem('ft_live_batches') || '[]');
+      const match = saved.find((b) => b.batchId === batchId);
+      if (match) return [match];
+    } catch {
+      // Unreadable list: use the sample.
+    }
+    return ALL_DEMO_BATCHES[batchId] ? [ALL_DEMO_BATCHES[batchId]] : [];
+  }
+
   public async getBatchById(batchId: string): Promise<Batch | null> {
     const [batch] = await this.readBatches(
       `ft_live_batch_${batchId}`,
       supabase.from('batches').select('*').eq('batch_code', batchId).limit(1),
-      () => (ALL_DEMO_BATCHES[batchId] ? [ALL_DEMO_BATCHES[batchId]] : [])
+      () => this.savedCopy(batchId)
     );
     return batch || this.getLocalBatches()[batchId] || null;
   }
